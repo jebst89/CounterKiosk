@@ -47,6 +47,62 @@ BACKGROUND_IMAGE = str(Path(__file__).resolve().parent / "background.png")
 # you still want the header/footer text/images drawn by the app).
 BACKGROUND_IMAGE_COUNTER_ONLY = True
 
+# --- Display: stacked images layout --------------------------------------------
+#
+# An alternative to BACKGROUND_IMAGE for when the artwork is split into
+# separate pieces that stack vertically with the counter rendered in the gap
+# between them. Each piece scales to the FULL SCREEN WIDTH only (no cropping,
+# no vertical scaling beyond what the width scale implies) — this avoids the
+# "cover and crop" math entirely, so there is nothing that can shift an image
+# off-center horizontally. When STACKED_IMAGES is a non-empty list, it takes
+# over the background/header/footer drawing completely: BACKGROUND_IMAGE,
+# HEADER_IMAGE, HEADER_TEXT, FOOTER_IMAGE, FOOTER_TEXT and the band fractions
+# are all ignored. Set STACKED_IMAGES = [] (or None) to use the regular
+# BACKGROUND_IMAGE / header+footer band system instead.
+#
+# Layout (each path scales to the full render width, preserving aspect ratio,
+# so its height follows automatically from its native aspect ratio):
+#
+#     +--------------------------------+
+#     |  (margin: STACKED_MARGIN_TOP)   |
+#     +--------------------------------+
+#     |  STACKED_IMAGES[0]              |   e.g. headline
+#     +--------------------------------+
+#     |  STACKED_IMAGES[1]              |   e.g. subline (immediately below)
+#     +--------------------------------+
+#     |                                  |
+#     |     <- counter renders here ->   |   the leftover gap
+#     |                                  |
+#     +--------------------------------+
+#     |  STACKED_IMAGES[2]              |   e.g. tagline (immediately above #4)
+#     +--------------------------------+
+#     |  STACKED_IMAGES[3]              |   e.g. flag bar
+#     +--------------------------------+
+#     | (margin: STACKED_MARGIN_BOTTOM) |
+#     +--------------------------------+
+#
+# Images are expected to have a transparent (or black) background so they
+# blend with the screen's flat BACKGROUND color behind them.
+STACKED_IMAGES = [
+    str(Path(__file__).resolve().parent / "images" / "1-headline_1240x90.png"),
+    str(Path(__file__).resolve().parent / "images" / "2-subline_1240x50.png"),
+    str(Path(__file__).resolve().parent / "images" / "3-tagline_1240x50.png"),
+    str(Path(__file__).resolve().parent / "images" / "4-flagbar_1240x100.png"),
+]
+
+# Physical width of the screen in millimeters, used ONLY to convert the mm
+# margins below into pixels. Set this to your panel's actual physical width
+# (check its spec sheet) for an accurate mm->px conversion; if left wrong, the
+# margins will be off by whatever percentage the real width differs by.
+SCREEN_PHYSICAL_WIDTH_MM = 240.0
+
+# Margin from the top/bottom edge of the screen to the start of image 1 / the
+# end of image 4, in millimeters (converted to pixels using
+# SCREEN_PHYSICAL_WIDTH_MM and the render width). These are the "slight
+# adjustment" knobs for fine-tuning against the physical bezel.
+STACKED_MARGIN_TOP_MM = 11.0
+STACKED_MARGIN_BOTTOM_MM = 11.0
+
 SEGMENT_ON = (255, 0, 0)         # standard red, lit segment
 # Dim "ghost" of an unlit segment, like a real display. Set to BACKGROUND to
 # hide unlit segments entirely. Kept subtle so the lit number reads clearly.
@@ -88,8 +144,11 @@ BAND_CONTENT_FRACTION = 0.95
 # not the raw screen — so if the monitor's bezel covers part of the screen,
 # y=230 here means 230px below the visible edge, not the physical edge.
 #
-# Set for a 1280x800 screen so the digit top lands at y=230 within the safe area.
-COUNTER_TOP_Y = 230
+# Left as None so the digits center within whatever counter area is active —
+# including the gap computed by the STACKED_IMAGES layout below, whose size
+# depends on your artwork and margins and may change over time. Set to an
+# exact pixel value only if you need to override that centering.
+COUNTER_TOP_Y = None
 
 # --- Display: bezel margin -----------------------------------------------------
 #

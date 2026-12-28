@@ -142,6 +142,14 @@ class KioskApp:
         # if not configured/loadable — falls back to the flat BACKGROUND color.
         self._background_surf = None
 
+        # Stacked-images layout (see config.STACKED_IMAGES): list of
+        # (surface, y_top) for the pieces above the counter gap and the pieces
+        # below it, plus the computed gap rect the counter renders in. Empty
+        # list / None gap means this mode is inactive.
+        self._stacked_top_items = []     # [(surface, y_top), ...] (images 1,2)
+        self._stacked_bottom_items = []  # [(surface, y_top), ...] (images 3,4)
+        self._stacked_gap = None         # {"top": px, "height": px} or None
+
         # --- burn-in protection state ---
         # Timestamp (monotonic) of the last button press; drives the inactivity
         # trigger for the screensaver.
@@ -302,9 +310,14 @@ class KioskApp:
         pygame.display.set_caption("Counter Kiosk")
         self._clock = pygame.time.Clock()
         self._compute_bands()
-        self._load_background()
         self._init_fonts()
-        self._build_band_content()
+        self._load_stacked_images()
+        if self._stacked_gap is None:
+            # Stacked-images mode didn't activate (not configured, or a
+            # problem was logged above) — fall back to the regular
+            # single-background-image / header-footer band system.
+            self._load_background()
+            self._build_band_content()
         self._load_screensaver()
 
     def _load_background(self) -> None:
@@ -352,6 +365,110 @@ class KioskApp:
                 file=sys.stderr,
             )
             self._background_surf = None
+
+    def _mm_to_px(self, mm: float) -> float:
+        """Convert a physical-screen measurement in mm to render-surface px,
+        using config.SCREEN_PHYSICAL_WIDTH_MM and the render width."""
+        width_mm = float(getattr(config, "SCREEN_PHYSICAL_WIDTH_MM", 0) or 0)
+        if width_mm <= 0:
+            return 0.0
+        px_per_mm = self._screen.get_width() / width_mm
+        return mm * px_per_mm
+
+    def _load_stacked_images(self) -> None:
+        """Load the STACKED_IMAGES layout, if configured.
+
+        Each image scales to the full render width only (aspect preserved, so
+        height follows from the scale) — never cropped, never scaled on a
+        different axis, so there is no way for this step to shift an image off
+        its horizontal center. Images 0/1 stack from STACKED_MARGIN_TOP_MM
+        downward; images 2/3 stack from STACKED_MARGIN_BOTTOM_MM upward (image
+        3 sits directly above image 4, i.e. the bottom-most). Whatever vertical
+        space is left between the two stacks becomes self._stacked_gap, where
+        the counter is drawn.
+
+        On any problem (missing config, missing/unreadable file, too little
+        room to fit everything) this logs a clear reason and leaves the
+        stacked-images mode inactive, falling back to the regular
+        BACKGROUND_IMAGE / header-footer band system.
+        """
+        paths = list(getattr(config, "STACKED_IMAGES", None) or [])
+        if not paths:
+            return
+        if len(paths) != 4:
+            print(
+                f"[display] STACKED_IMAGES has {len(paths)} entries, expected "
+                f"4; stacked-images mode disabled.",
+                file=sys.stderr,
+            )
+            return
+
+        sw, sh = self._screen.get_size()
+        surfaces = []
+        for i, path in enumerate(paths, start=1):
+            if not path or not os.path.isfile(path):
+                print(
+                    f"[display] STACKED_IMAGES[{i-1}] not found at {path!r}; "
+                    f"stacked-images mode disabled.",
+                    file=sys.stderr,
+                )
+                return
+            try:
+                img = pygame.image.load(path).convert_alpha()
+            except Exception as exc:
+                print(
+                    f"[display] failed to load STACKED_IMAGES[{i-1}] "
+                    f"{path!r} ({exc!r}); stacked-images mode disabled.",
+                    file=sys.stderr,
+                )
+                return
+            iw, ih = img.get_size()
+            scale = sw / iw if iw else 1.0
+            new_size = (sw, max(1, round(ih * scale)))
+            scaled = (
+                img if new_size == (iw, ih)
+                else pygame.transform.smoothscale(img, new_size)
+            )
+            surfaces.append(scaled)
+            print(
+                f"[display] stacked image {i} {path!r} scaled {iw}x{ih} -> "
+                f"{new_size}.",
+                file=sys.stderr,
+            )
+
+        margin_top = self._mm_to_px(getattr(config, "STACKED_MARGIN_TOP_MM", 0))
+        margin_bottom = self._mm_to_px(getattr(config, "STACKED_MARGIN_BOTTOM_MM", 0))
+
+        img1, img2, img3, img4 = surfaces
+        top1 = margin_top
+        top2 = top1 + img1.get_height()
+        top_stack_bottom = top2 + img2.get_height()
+
+        bottom4 = sh - margin_bottom - img4.get_height()
+        bottom3 = bottom4 - img3.get_height()
+
+        gap_top = top_stack_bottom
+        gap_height = bottom3 - top_stack_bottom
+
+        if gap_height < 0:
+            print(
+                f"[display] stacked images overlap (gap height would be "
+                f"{gap_height:.0f}px); stacked-images mode disabled. Reduce "
+                f"image sizes or margins.",
+                file=sys.stderr,
+            )
+            return
+
+        self._stacked_top_items = [(img1, top1), (img2, top2)]
+        self._stacked_bottom_items = [(img3, bottom3), (img4, bottom4)]
+        self._stacked_gap = {"top": gap_top, "height": gap_height}
+        print(
+            f"[display] stacked-images layout active: margins "
+            f"{margin_top:.1f}px/{margin_bottom:.1f}px, counter gap "
+            f"y={gap_top:.1f}..{gap_top + gap_height:.1f} "
+            f"(height={gap_height:.1f}px).",
+            file=sys.stderr,
+        )
 
     def _load_screensaver(self) -> None:
         """Load and pre-scale the screensaver image, if one is configured.
@@ -644,22 +761,43 @@ class KioskApp:
         cy = band["top"] + band["height"] / 2.0 + dy
         self._screen.blit(surf, surf.get_rect(center=(cx, cy)))
 
+    def _draw_stacked_images(self, dx: float, dy: float) -> None:
+        """Draw the four STACKED_IMAGES pieces at their fixed positions.
+
+        Each is blitted at its precomputed y with horizontal centering (dx from
+        pixel-shift only ever nudges a few px, applied the same as every other
+        element so burn-in protection still covers these images)."""
+        screen = self._screen
+        sw = screen.get_width()
+        for surf, top in self._stacked_top_items + self._stacked_bottom_items:
+            x = (sw - surf.get_width()) / 2.0 + dx
+            screen.blit(surf, (x, top + dy))
+
     def _draw_counter(self, count: int, shift=(0, 0)) -> None:
         """Draw the full counter frame into the back buffer (no flip)."""
         screen = self._screen
         sw, _sh = screen.get_size()
-        self._draw_background()
 
         dx, dy = shift
+        stacked = self._stacked_gap is not None
 
-        # Header and footer: pre-rendered surfaces (text or image), centered in
-        # their bands. Either may be None (empty text / failed image / no fonts).
-        self._blit_band(self._header_surf, self._bands["header"], dx, dy)
-        self._blit_band(self._footer_surf, self._bands["footer"], dx, dy)
+        if stacked:
+            screen.fill(config.BACKGROUND)
+            self._draw_stacked_images(dx, dy)
+            # The counter renders in the leftover gap between the two image
+            # stacks instead of the usual HEADER/COUNTER/FOOTER band.
+            cband = self._stacked_gap
+        else:
+            self._draw_background()
+            # Header and footer: pre-rendered surfaces (text or image), centered
+            # in their bands. Either may be None (empty text / failed image / no
+            # fonts available).
+            self._blit_band(self._header_surf, self._bands["header"], dx, dy)
+            self._blit_band(self._footer_surf, self._bands["footer"], dx, dy)
+            cband = self._bands["counter"]
 
         # Counter: fill its band's content area, preserving the renderer's
         # aspect handling. Width is capped to 90% of the screen.
-        cband = self._bands["counter"]
         max_counter_h = max(1.0, cband["height"] * config.BAND_CONTENT_FRACTION)
         max_counter_w = sw * 0.9
         band_center_y = cband["top"] + cband["height"] / 2.0 + dy

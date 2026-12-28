@@ -360,6 +360,72 @@ BACKGROUND_IMAGE_COUNTER_ONLY = True   # skip the header/footer bands too
   full photographic background is far less prone to burn-in than a bright
   static UI element.
 
+### Stacked images layout (an alternative to one background image)
+
+If your artwork is naturally four separate pieces that stack vertically with
+the counter in the gap between them — e.g. a headline, a subline, a tagline,
+and a flag/logo bar — `STACKED_IMAGES` avoids any cropping or cover-scaling
+entirely. Each piece scales to the **full screen width only** (height follows
+from its own aspect ratio), so there is no "cover and crop" math that could
+ever shift an image off-center horizontally — each piece is simply centered
+at its native aspect ratio.
+
+```python
+STACKED_IMAGES = [
+    "/home/pi/CounterKiosk/images/1-headline.png",
+    "/home/pi/CounterKiosk/images/2-subline.png",
+    "/home/pi/CounterKiosk/images/3-tagline.png",
+    "/home/pi/CounterKiosk/images/4-flagbar.png",
+]
+SCREEN_PHYSICAL_WIDTH_MM = 270.0   # set to YOUR panel's real physical width
+STACKED_MARGIN_TOP_MM = 11.0
+STACKED_MARGIN_BOTTOM_MM = 11.0
+```
+
+Layout, top to bottom:
+
+```
++--------------------------------+
+|  margin: STACKED_MARGIN_TOP_MM  |
++--------------------------------+
+|  STACKED_IMAGES[0]              |   e.g. headline
++--------------------------------+
+|  STACKED_IMAGES[1]              |   e.g. subline (immediately below #0)
++--------------------------------+
+|                                  |
+|  <- counter renders here ->      |   whatever vertical space is left over
+|                                  |
++--------------------------------+
+|  STACKED_IMAGES[2]              |   e.g. tagline (immediately above #3)
++--------------------------------+
+|  STACKED_IMAGES[3]              |   e.g. flag bar
++--------------------------------+
+| margin: STACKED_MARGIN_BOTTOM_MM|
++--------------------------------+
+```
+
+- Images 0/1 stack downward starting at the top margin; images 2/3 stack
+  upward from the bottom margin (image 3 is the bottom-most, directly above
+  the bottom margin). Whatever vertical space is left between the two stacks
+  becomes the counter's drawing area, and the digits center within it
+  (`COUNTER_TOP_Y`, if set, still overrides that centering).
+- Use **transparent PNGs** (or a black background) for each piece so they
+  blend seamlessly with the screen's flat `BACKGROUND` color.
+- **When `STACKED_IMAGES` has 4 valid entries, it takes over completely** —
+  `BACKGROUND_IMAGE`, `HEADER_IMAGE`/`HEADER_TEXT`, `FOOTER_IMAGE`/`FOOTER_TEXT`,
+  and the `HEADER_HEIGHT_FRACTION`/`FOOTER_HEIGHT_FRACTION` bands are all
+  ignored. Set `STACKED_IMAGES = []` to go back to the regular
+  `BACKGROUND_IMAGE` / header-footer system.
+- `SCREEN_PHYSICAL_WIDTH_MM` must be your panel's **real physical width** in
+  millimeters (check its spec sheet) for the mm margins to convert to pixels
+  accurately — if it's wrong, the margins will be off by whatever percentage
+  the real width differs by. `STACKED_MARGIN_TOP_MM` / `_BOTTOM_MM` are the
+  "slight adjustment" knobs for fine-tuning against the physical bezel.
+- If any image is missing/unreadable, or the four images would overlap (not
+  enough vertical room for all of them plus the margins), stacked-images mode
+  is disabled with a logged reason and the app falls back to the regular
+  `BACKGROUND_IMAGE` / header-footer system — no crash either way.
+
 ## Configuration reference (`config.py`)
 
 | Setting | Meaning |
@@ -373,6 +439,9 @@ BACKGROUND_IMAGE_COUNTER_ONLY = True   # skip the header/footer bands too
 | `BACKGROUND_IMAGE` | Optional full-screen background image; scaled to cover the screen, drawn once at startup. |
 | `BACKGROUND_IMAGE_COUNTER_ONLY` | When a background image is set, skip the header/footer bands too (default `True`). |
 | `HEADER_HEIGHT_FRACTION` / `COUNTER_HEIGHT_FRACTION` / `FOOTER_HEIGHT_FRACTION` | Each band's height as a fraction of screen height (see Display layout). |
+| `STACKED_IMAGES` | List of 4 image paths for the stacked-images layout; takes over from `BACKGROUND_IMAGE`/bands when set. |
+| `SCREEN_PHYSICAL_WIDTH_MM` | Panel's real physical width in mm, used to convert the stacked-images mm margins to pixels. |
+| `STACKED_MARGIN_TOP_MM` / `STACKED_MARGIN_BOTTOM_MM` | Margin from the screen edge to the stacked images, in mm. |
 | `BAND_CONTENT_FRACTION` | How much of each band the content fills (default 0.85, leaving a margin). |
 | `COUNTER_TOP_Y` | Pin the digit block's top edge to an exact pixel row within the safe area (overrides band centering); `None` to center in the band. |
 | `BEZEL_MARGIN_TOP` / `BEZEL_MARGIN_BOTTOM` | Pixels of safe-area margin to leave at the top/bottom of the screen for the monitor's bezel (default 10/10; 0 disables). |
