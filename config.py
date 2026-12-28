@@ -25,7 +25,28 @@ DB_PATH = str(Path(__file__).resolve().parent / "counter.db")
 
 # --- Display: colors ----------------------------------------------------------
 
-BACKGROUND = (0, 0, 0)            # black
+BACKGROUND = (0, 0, 0)            # black, used when no BACKGROUND_IMAGE is set
+                                   # and as the letterbox color around one
+
+# Optional full-screen background image. Design everything in it EXCEPT the
+# digits — branding, header/footer art, decorative elements — then the app
+# overlays only the 7-segment counter on top at render time.
+#
+# The image is scaled to COVER the screen (cropping if the aspect ratio
+# differs) so there are no letterbox bars, then cached once at startup — it
+# costs nothing extra per frame. Leave as None to use the plain BACKGROUND
+# color + the header/footer bands below instead.
+BACKGROUND_IMAGE = str(Path(__file__).resolve().parent / "background.png")
+
+# When a background image is in use, you generally don't want the separate
+# text/image header and footer bands too (your background already contains
+# that artwork) — set this True to skip them and only draw the digits, placed
+# using COUNTER_HEIGHT_FRACTION / the same band math, over the background.
+# Leave False to keep layering the header/footer bands on top of the
+# background image as well (useful if the background is just decorative and
+# you still want the header/footer text/images drawn by the app).
+BACKGROUND_IMAGE_COUNTER_ONLY = True
+
 SEGMENT_ON = (255, 0, 0)         # standard red, lit segment
 # Dim "ghost" of an unlit segment, like a real display. Set to BACKGROUND to
 # hide unlit segments entirely. Kept subtle so the lit number reads clearly.
@@ -56,6 +77,15 @@ FOOTER_HEIGHT_FRACTION = 0.34
 # has a little breathing room and never touches the band edges. Applies to the
 # header/footer text or image and to the counter digits.
 BAND_CONTENT_FRACTION = 0.95
+
+# Pin the TOP of the digit block to an exact pixel row, overriding the default
+# vertical centering within the counter band. Set to None to go back to
+# centering the digits within the band (the normal behavior). The digits are
+# still sized to fit within COUNTER_HEIGHT_FRACTION / BAND_CONTENT_FRACTION as
+# before; this only moves WHERE that block sits vertically.
+#
+# Set for a 1280x800 screen so the digit top lands at y=230.
+COUNTER_TOP_Y = 230
 
 # --- Display: header & footer content -----------------------------------------
 #

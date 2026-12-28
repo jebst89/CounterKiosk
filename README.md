@@ -252,6 +252,22 @@ screen height:
 - `BAND_CONTENT_FRACTION` (default `0.85`) controls how much of each band the
   content fills, leaving a small margin so nothing touches the band edges.
 
+### Pinning the digit position to an exact pixel
+
+By default the digits are centered vertically within the counter band. If you
+need the digit block's **top edge** at an exact pixel row instead — for
+example to line up with artwork in a `BACKGROUND_IMAGE` — set:
+
+```python
+COUNTER_TOP_Y = 230   # top of the digits lands at y=230, exactly
+```
+
+Set it back to `None` to return to centering within the band. The digit size
+itself is unaffected — it's still computed from `COUNTER_HEIGHT_FRACTION` /
+`BAND_CONTENT_FRACTION` as usual; `COUNTER_TOP_Y` only changes where that
+already-sized block is placed. Pixel-shift (burn-in protection) still applies
+its small vertical nudge on top of the pinned position.
+
 ### Header and footer: text or image
 
 Each of the header and footer can be either text or an image, chosen per band:
@@ -278,6 +294,41 @@ Because images are scaled to the band height, size the artwork to the band's
 pixel height on your panel for a crisp result (e.g. a 0.18 header band on a
 1280×720 screen is ~130px tall, so a header image around 130px tall is ideal).
 
+### Full-screen background image
+
+Instead of (or in addition to) the header/footer bands, you can design the
+entire screen — branding, decorative art, everything except the digits — as
+one image and have the app overlay just the 7-segment counter on top:
+
+```python
+BACKGROUND_IMAGE = "/home/pi/CounterKiosk/background.png"
+BACKGROUND_IMAGE_COUNTER_ONLY = True   # skip the header/footer bands too
+```
+
+- The image is scaled to **cover** the screen (center-cropping any excess) so
+  it always fills edge to edge with no letterbox bars, even if its aspect
+  ratio doesn't exactly match the panel's. For a pixel-perfect result with no
+  cropping at all, make the image's aspect ratio match your screen exactly
+  (e.g. 1280×800 for a 1280×800 panel).
+- Scaling and cropping happen **once at startup**, not per frame — drawing it
+  is then a single cheap blit, so it costs nothing in the render loop.
+- `BACKGROUND_IMAGE_COUNTER_ONLY = True` (the default once you set
+  `BACKGROUND_IMAGE`) skips drawing the separate header/footer bands, since
+  your background image already contains that artwork — this avoids the app's
+  own header/footer fighting with your design. Set it to `False` if you want
+  to keep the header/footer bands layered on top of the background image as
+  well.
+- The 7-segment counter is positioned using the same `COUNTER_HEIGHT_FRACTION`
+  band math either way, so design your background with the digit area (center
+  band, by default roughly the middle third of the screen) left visually clear.
+- If `BACKGROUND_IMAGE` is unset, or the file is missing/unreadable, the app
+  falls back to the flat `BACKGROUND` color and the header/footer bands behave
+  as before — no crash either way.
+- Pixel-shift (burn-in protection) still nudges the digits over the
+  background; the background image itself is static, which is fine since a
+  full photographic background is far less prone to burn-in than a bright
+  static UI element.
+
 ## Configuration reference (`config.py`)
 
 | Setting | Meaning |
@@ -287,9 +338,12 @@ pixel height on your panel for a crisp result (e.g. a 0.18 header band on a
 | `DB_PATH` | SQLite file location. |
 | `SEGMENT_ON` / `SEGMENT_OFF` | Lit / dim segment colors (red / faint red). |
 | `TEXT_COLOR` | Branding text color (white). |
-| `BACKGROUND` | Screen background (black). |
+| `BACKGROUND` | Flat screen background color, used when no `BACKGROUND_IMAGE` is set (black). |
+| `BACKGROUND_IMAGE` | Optional full-screen background image; scaled to cover the screen, drawn once at startup. |
+| `BACKGROUND_IMAGE_COUNTER_ONLY` | When a background image is set, skip the header/footer bands too (default `True`). |
 | `HEADER_HEIGHT_FRACTION` / `COUNTER_HEIGHT_FRACTION` / `FOOTER_HEIGHT_FRACTION` | Each band's height as a fraction of screen height (see Display layout). |
 | `BAND_CONTENT_FRACTION` | How much of each band the content fills (default 0.85, leaving a margin). |
+| `COUNTER_TOP_Y` | Pin the digit block's top edge to an exact pixel row (overrides band centering); `None` to center in the band. |
 | `HEADER_MODE` / `FOOTER_MODE` | `"text"` or `"image"` for that band. |
 | `HEADER_TEXT` / `FOOTER_TEXT` | Text shown when the band mode is `"text"` (also the fallback if an image fails). |
 | `HEADER_IMAGE` / `FOOTER_IMAGE` | Image path shown when the band mode is `"image"`. |

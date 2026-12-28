@@ -136,6 +136,9 @@ class KioskApp:
         # show for that band.
         self._header_surf = None
         self._footer_surf = None
+        # Pre-scaled full-screen background image (BACKGROUND_IMAGE), or None
+        # if not configured/loadable — falls back to the flat BACKGROUND color.
+        self._background_surf = None
 
         # --- burn-in protection state ---
         # Timestamp (monotonic) of the last button press; drives the inactivity
@@ -275,9 +278,56 @@ class KioskApp:
         pygame.display.set_caption("Counter Kiosk")
         self._clock = pygame.time.Clock()
         self._compute_bands()
+        self._load_background()
         self._init_fonts()
         self._build_band_content()
         self._load_screensaver()
+
+    def _load_background(self) -> None:
+        """Load and pre-scale the full-screen background image, if configured.
+
+        Scaled to COVER the render surface (crop, not letterbox) so it fills
+        edge to edge regardless of the screen's exact aspect ratio, then cached
+        once — drawing it per frame is then just one cheap blit. On any problem
+        (unset path, missing file, bad format) falls back to the flat
+        BACKGROUND color, same as having no background image configured.
+        """
+        path = getattr(config, "BACKGROUND_IMAGE", None)
+        if not path:
+            return
+        if not os.path.isfile(path):
+            print(
+                f"[display] background image not found at {path!r}; "
+                f"using the flat BACKGROUND color instead.",
+                file=sys.stderr,
+            )
+            return
+        try:
+            img = pygame.image.load(path).convert()
+            sw, sh = self._screen.get_size()
+            iw, ih = img.get_size()
+            # Cover (not fit): scale by the LARGER ratio so both dimensions are
+            # >= the screen, then center-crop the overflow. No letterbox bars.
+            scale = max(sw / iw, sh / ih) if iw and ih else 1.0
+            new_size = (max(1, round(iw * scale)), max(1, round(ih * scale)))
+            scaled = pygame.transform.smoothscale(img, new_size)
+            crop_x = max(0, (new_size[0] - sw) // 2)
+            crop_y = max(0, (new_size[1] - sh) // 2)
+            surf = pygame.Surface((sw, sh))
+            surf.blit(scaled, (0, 0), area=pygame.Rect(crop_x, crop_y, sw, sh))
+            self._background_surf = surf
+            print(
+                f"[display] background {path!r} loaded {iw}x{ih} -> "
+                f"scaled {new_size}, cropped to {sw}x{sh}.",
+                file=sys.stderr,
+            )
+        except Exception as exc:
+            print(
+                f"[display] failed to load background {path!r} ({exc!r}); "
+                f"using the flat BACKGROUND color instead.",
+                file=sys.stderr,
+            )
+            self._background_surf = None
 
     def _load_screensaver(self) -> None:
         """Load and pre-scale the screensaver image, if one is configured.
@@ -462,7 +512,19 @@ class KioskApp:
         return self._render_band_text(text, band_height)
 
     def _build_band_content(self) -> None:
-        """Pre-render the header and footer content once, at init."""
+        """Pre-render the header and footer content once, at init.
+
+        Skipped entirely when a background image is active in "counter only"
+        mode — the background already contains that artwork, so drawing the
+        header/footer bands too would just duplicate or fight with it.
+        """
+        if self._background_surf is not None and getattr(
+            config, "BACKGROUND_IMAGE_COUNTER_ONLY", True
+        ):
+            self._header_surf = None
+            self._footer_surf = None
+            return
+
         # Images may use the full render-surface width (banners run edge to edge).
         max_width = self._screen.get_width()
         self._header_surf = self._build_band_surface(
@@ -525,6 +587,14 @@ class KioskApp:
         phase = (idle - idle_secs) % (idle_secs + dur_secs)
         return phase < dur_secs
 
+    def _draw_background(self) -> None:
+        """Paint the background: the pre-scaled image if configured, else the
+        flat BACKGROUND color. One cheap blit either way."""
+        if self._background_surf is not None:
+            self._screen.blit(self._background_surf, (0, 0))
+        else:
+            self._screen.fill(config.BACKGROUND)
+
     def _draw_screensaver(self) -> None:
         """Draw the screensaver frame into the back buffer (no flip)."""
         screen = self._screen
@@ -554,7 +624,7 @@ class KioskApp:
         """Draw the full counter frame into the back buffer (no flip)."""
         screen = self._screen
         sw, _sh = screen.get_size()
-        screen.fill(config.BACKGROUND)
+        self._draw_background()
 
         dx, dy = shift
 
@@ -569,6 +639,22 @@ class KioskApp:
         max_counter_h = max(1.0, cband["height"] * config.BAND_CONTENT_FRACTION)
         max_counter_w = sw * 0.9
         band_center_y = cband["top"] + cband["height"] / 2.0 + dy
+
+        # COUNTER_TOP_Y pins the TOP of the digit block to an exact pixel row,
+        # overriding the default vertical centering within the band. Useful
+        # when a background image needs the digits aligned to a specific spot.
+        # draw_number() centers on the y we give it and draws a block of
+        # height `total_h`, so to land the top at COUNTER_TOP_Y we must supply
+        # center_y = COUNTER_TOP_Y + total_h / 2 — which requires computing the
+        # digit size with the SAME logic draw_number() uses internally.
+        top_y = getattr(config, "COUNTER_TOP_Y", None)
+        if top_y is not None:
+            text_len = max(len(str(abs(count))), config.MIN_DIGITS)
+            digit_width = self._renderer.fit_digit_width(
+                text_len, max_counter_w, max_counter_h
+            )
+            _total_w, total_h = self._renderer.measure(text_len, digit_width)
+            band_center_y = top_y + total_h / 2.0 + dy
 
         self._renderer.draw_number(
             screen,
