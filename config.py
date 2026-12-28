@@ -103,6 +103,20 @@ SCREEN_PHYSICAL_WIDTH_MM = 240.0
 STACKED_MARGIN_TOP_MM = 11.0
 STACKED_MARGIN_BOTTOM_MM = 11.0
 
+# Per-image fine-tuning offsets, one (dx_mm, dy_mm) pair per entry in
+# STACKED_IMAGES, applied AFTER the layout above is computed. Use these for
+# small manual corrections — e.g. nudging an image up/down a few pixels, or
+# compensating for a monitor whose physical image is slightly shifted from
+# where the panel's pixels say it should be. Positive dx moves right,
+# positive dy moves down; use negative values to move left/up. All zero by
+# default (no offset).
+STACKED_IMAGE_OFFSETS_MM = [
+    (0.0, -1.9),   # image 1 (headline): shifted up ~10px at 240mm/1280px
+    (0.0, -1.9),   # image 2 (subline): shifted up ~10px to match image 1
+    (0.0, 0.0),    # image 3 (tagline)
+    (-2.0, 0.0),   # image 4 (flagbar/logo): shifted left 2mm
+]
+
 SEGMENT_ON = (255, 0, 0)         # standard red, lit segment
 # Dim "ghost" of an unlit segment, like a real display. Set to BACKGROUND to
 # hide unlit segments entirely. Kept subtle so the lit number reads clearly.

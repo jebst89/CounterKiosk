@@ -146,8 +146,8 @@ class KioskApp:
         # (surface, y_top) for the pieces above the counter gap and the pieces
         # below it, plus the computed gap rect the counter renders in. Empty
         # list / None gap means this mode is inactive.
-        self._stacked_top_items = []     # [(surface, y_top), ...] (images 1,2)
-        self._stacked_bottom_items = []  # [(surface, y_top), ...] (images 3,4)
+        self._stacked_top_items = []     # [(surface, y_top, x_offset_px), ...] (1,2)
+        self._stacked_bottom_items = []  # [(surface, y_top, x_offset_px), ...] (3,4)
         self._stacked_gap = None         # {"top": px, "height": px} or None
 
         # --- burn-in protection state ---
@@ -459,8 +459,29 @@ class KioskApp:
             )
             return
 
-        self._stacked_top_items = [(img1, top1), (img2, top2)]
-        self._stacked_bottom_items = [(img3, bottom3), (img4, bottom4)]
+        # Per-image fine-tuning offsets (STACKED_IMAGE_OFFSETS_MM), applied on
+        # top of the computed layout. These shift an individual image a few
+        # pixels without affecting the gap/margin math above, so they are pure
+        # visual nudges. x-offsets are added to the centering position in
+        # _draw_stacked_images; y-offsets are added to the top here.
+        raw_offsets = list(getattr(config, "STACKED_IMAGE_OFFSETS_MM", None) or [])
+        offsets_px = []
+        for i in range(4):
+            dx_mm, dy_mm = raw_offsets[i] if i < len(raw_offsets) else (0.0, 0.0)
+            offsets_px.append((self._mm_to_px(dx_mm), self._mm_to_px(dy_mm)))
+
+        items = [
+            (img1, top1, offsets_px[0]),
+            (img2, top2, offsets_px[1]),
+            (img3, bottom3, offsets_px[2]),
+            (img4, bottom4, offsets_px[3]),
+        ]
+        self._stacked_top_items = [
+            (surf, top + dy, dx) for surf, top, (dx, dy) in items[0:2]
+        ]
+        self._stacked_bottom_items = [
+            (surf, top + dy, dx) for surf, top, (dx, dy) in items[2:4]
+        ]
         self._stacked_gap = {"top": gap_top, "height": gap_height}
         print(
             f"[display] stacked-images layout active: margins "
@@ -764,13 +785,14 @@ class KioskApp:
     def _draw_stacked_images(self, dx: float, dy: float) -> None:
         """Draw the four STACKED_IMAGES pieces at their fixed positions.
 
-        Each is blitted at its precomputed y with horizontal centering (dx from
-        pixel-shift only ever nudges a few px, applied the same as every other
-        element so burn-in protection still covers these images)."""
+        Each is blitted at its precomputed y (already including its own
+        STACKED_IMAGE_OFFSETS_MM y-nudge) with horizontal centering plus its
+        own x-nudge, plus the shared pixel-shift (dx, dy) burn-in offset that
+        applies to every element on screen."""
         screen = self._screen
         sw = screen.get_width()
-        for surf, top in self._stacked_top_items + self._stacked_bottom_items:
-            x = (sw - surf.get_width()) / 2.0 + dx
+        for surf, top, item_dx in self._stacked_top_items + self._stacked_bottom_items:
+            x = (sw - surf.get_width()) / 2.0 + item_dx + dx
             screen.blit(surf, (x, top + dy))
 
     def _draw_counter(self, count: int, shift=(0, 0)) -> None:

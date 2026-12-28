@@ -426,6 +426,28 @@ Layout, top to bottom:
   is disabled with a logged reason and the app falls back to the regular
   `BACKGROUND_IMAGE` / header-footer system — no crash either way.
 
+#### Per-image fine-tuning offsets
+
+If one image needs a small manual nudge — for example to compensate for a
+monitor whose physical picture is shifted slightly from where the panel's
+pixels say it should be — set `STACKED_IMAGE_OFFSETS_MM`, one `(dx_mm, dy_mm)`
+pair per image in `STACKED_IMAGES` order:
+
+```python
+STACKED_IMAGE_OFFSETS_MM = [
+    (0.0, -1.9),   # image 1: shifted up ~10px (at 240mm panel / 1280px wide)
+    (0.0, -1.9),   # image 2: shifted up to match image 1
+    (0.0, 0.0),    # image 3: no offset
+    (-2.0, 0.0),   # image 4: shifted left 2mm
+]
+```
+
+Positive `dx` moves right, positive `dy` moves down (negative moves
+left/up). These are applied **after** the margin/stacking layout is computed,
+so they are pure visual nudges that do not affect the counter gap's size or
+position. Converted from mm to pixels using the same `SCREEN_PHYSICAL_WIDTH_MM`
+as the margins, so get that value right first.
+
 ## Configuration reference (`config.py`)
 
 | Setting | Meaning |
@@ -442,6 +464,7 @@ Layout, top to bottom:
 | `STACKED_IMAGES` | List of 4 image paths for the stacked-images layout; takes over from `BACKGROUND_IMAGE`/bands when set. |
 | `SCREEN_PHYSICAL_WIDTH_MM` | Panel's real physical width in mm, used to convert the stacked-images mm margins to pixels. |
 | `STACKED_MARGIN_TOP_MM` / `STACKED_MARGIN_BOTTOM_MM` | Margin from the screen edge to the stacked images, in mm. |
+| `STACKED_IMAGE_OFFSETS_MM` | Per-image `(dx_mm, dy_mm)` fine-tuning nudges, applied after the layout is computed. |
 | `BAND_CONTENT_FRACTION` | How much of each band the content fills (default 0.85, leaving a margin). |
 | `COUNTER_TOP_Y` | Pin the digit block's top edge to an exact pixel row within the safe area (overrides band centering); `None` to center in the band. |
 | `BEZEL_MARGIN_TOP` / `BEZEL_MARGIN_BOTTOM` | Pixels of safe-area margin to leave at the top/bottom of the screen for the monitor's bezel (default 10/10; 0 disables). |
