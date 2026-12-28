@@ -266,7 +266,38 @@ Set it back to `None` to return to centering within the band. The digit size
 itself is unaffected — it's still computed from `COUNTER_HEIGHT_FRACTION` /
 `BAND_CONTENT_FRACTION` as usual; `COUNTER_TOP_Y` only changes where that
 already-sized block is placed. Pixel-shift (burn-in protection) still applies
-its small vertical nudge on top of the pinned position.
+its small vertical nudge on top of the pinned position. `COUNTER_TOP_Y` is
+measured against the **safe area** (see below), so it stays correct whether or
+not a bezel margin is configured.
+
+### Bezel margin (safe area)
+
+Many small HDMI monitors have a bezel that covers a few pixels around the edge
+of the panel. `BEZEL_MARGIN_TOP` / `BEZEL_MARGIN_BOTTOM` (default `10` / `10`
+pixels) shrink the drawable area by that much at the top and bottom:
+
+```python
+BEZEL_MARGIN_TOP = 10
+BEZEL_MARGIN_BOTTOM = 10
+```
+
+Everything the app draws — the background image, the header/footer/counter
+bands, `COUNTER_TOP_Y`, pixel-shift — is computed against this shrunk **safe
+area**, not the raw screen:
+
+- The background image is scaled to **cover the safe area**, not the full
+  screen, so nothing in your design ends up hidden behind the bezel.
+- The safe area is then centered in the real window, with the margin strips
+  at the very top and bottom filled with the flat `BACKGROUND` color.
+- Everything you've already tuned (e.g. `COUNTER_TOP_Y`) keeps the same
+  *relative* position within the safe area — so the whole composed frame
+  shifts down by `BEZEL_MARGIN_TOP` pixels on the physical screen, pulling it
+  in from the bezel, without you needing to re-tune anything else.
+- Set both to `0` to use the full screen height with no margin (the previous
+  behavior).
+
+This only affects top/bottom; there is currently no left/right margin, since
+it wasn't requested — ask if you also need side margins for your bezel.
 
 ### Header and footer: text or image
 
@@ -343,7 +374,8 @@ BACKGROUND_IMAGE_COUNTER_ONLY = True   # skip the header/footer bands too
 | `BACKGROUND_IMAGE_COUNTER_ONLY` | When a background image is set, skip the header/footer bands too (default `True`). |
 | `HEADER_HEIGHT_FRACTION` / `COUNTER_HEIGHT_FRACTION` / `FOOTER_HEIGHT_FRACTION` | Each band's height as a fraction of screen height (see Display layout). |
 | `BAND_CONTENT_FRACTION` | How much of each band the content fills (default 0.85, leaving a margin). |
-| `COUNTER_TOP_Y` | Pin the digit block's top edge to an exact pixel row (overrides band centering); `None` to center in the band. |
+| `COUNTER_TOP_Y` | Pin the digit block's top edge to an exact pixel row within the safe area (overrides band centering); `None` to center in the band. |
+| `BEZEL_MARGIN_TOP` / `BEZEL_MARGIN_BOTTOM` | Pixels of safe-area margin to leave at the top/bottom of the screen for the monitor's bezel (default 10/10; 0 disables). |
 | `HEADER_MODE` / `FOOTER_MODE` | `"text"` or `"image"` for that band. |
 | `HEADER_TEXT` / `FOOTER_TEXT` | Text shown when the band mode is `"text"` (also the fallback if an image fails). |
 | `HEADER_IMAGE` / `FOOTER_IMAGE` | Image path shown when the band mode is `"image"`. |

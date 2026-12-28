@@ -124,6 +124,8 @@ class KioskApp:
         self._window = None   # the real display surface
         self._screen = None   # where we draw (render surface; may be smaller)
         self._needs_upscale = False
+        self._bezel_margin_top = 0
+        self._bezel_margin_bottom = 0
         self._clock = None
         self._fonts_ok = False
 
@@ -260,20 +262,42 @@ class KioskApp:
             except (TypeError, pygame.error):
                 self._window = pygame.display.set_mode((w, h))
 
-        # Rendering surface. We ALWAYS draw to an off-screen buffer, then copy
-        # it to the window in _present(). This has two benefits:
+        # Bezel margin: shrink the drawable "safe area" by these many pixels at
+        # the top/bottom of the WINDOW (physical screen), so nothing the app
+        # draws is hidden behind the monitor's bezel. Everything downstream
+        # (bands, background cover-scale, COUNTER_TOP_Y, pixel-shift) operates
+        # in safe-area coordinates; _present() places the safe area into the
+        # window at the right vertical offset.
+        ww, wh = self._window.get_size()
+        margin_top = max(0, int(getattr(config, "BEZEL_MARGIN_TOP", 0)))
+        margin_bottom = max(0, int(getattr(config, "BEZEL_MARGIN_BOTTOM", 0)))
+        if margin_top + margin_bottom >= wh:
+            print(
+                f"[display] bezel margins ({margin_top}+{margin_bottom}) >= "
+                f"window height ({wh}); ignoring margins.",
+                file=sys.stderr,
+            )
+            margin_top = margin_bottom = 0
+        self._bezel_margin_top = margin_top
+        self._bezel_margin_bottom = margin_bottom
+        safe_h = wh - margin_top - margin_bottom
+
+        # Rendering surface. We ALWAYS draw to an off-screen buffer sized to
+        # the SAFE AREA, then copy it into the window (inset by the bezel
+        # margin) in _present(). This has three benefits:
         #   * RENDER_SCALE < 1.0 draws fewer pixels (cheap) and upscales once.
         #   * Filling both display buffers (for double buffering) is a cheap
         #     blit of this ready-made surface, not a second full redraw — so
         #     BUFFER_FLIPS costs almost nothing beyond the extra flip.
+        #   * The bezel margin is "free": everything we draw already targets
+        #     the safe area's own coordinate system.
         scale = float(getattr(config, "RENDER_SCALE", 1.0))
         scale = min(1.0, max(0.1, scale))
-        ww, wh = self._window.get_size()
-        self._render_size = (max(1, int(ww * scale)), max(1, int(wh * scale)))
+        self._render_size = (max(1, int(ww * scale)), max(1, int(safe_h * scale)))
         self._screen = pygame.Surface(self._render_size)
-        # Whether the off-screen buffer differs in size from the window (and so
-        # must be scaled rather than blitted 1:1 on present).
-        self._needs_upscale = self._render_size != (ww, wh)
+        # Whether the off-screen buffer differs in size from the safe area (and
+        # so must be scaled rather than blitted 1:1 on present).
+        self._needs_upscale = self._render_size != (ww, safe_h)
 
         pygame.display.set_caption("Counter Kiosk")
         self._clock = pygame.time.Clock()
@@ -668,22 +692,40 @@ class KioskApp:
     def _present(self) -> None:
         """Push the already-drawn off-screen buffer to the screen.
 
-        The frame lives on self._screen (an off-screen surface). We copy it to
-        the window — scaling if RENDER_SCALE shrank it — and flip. Because the
-        physical display is typically double-buffered, a single flip() presents
-        the OTHER buffer, so the frame you just pushed would not appear until the
-        next flip (the "shows the previous count" symptom). We therefore copy +
-        flip BUFFER_FLIPS times so every buffer in the chain holds the current
-        frame. The copy is a cheap blit/scale of the ready-made surface, not a
-        second full redraw, so the extra flip costs very little.
+        The frame lives on self._screen (an off-screen surface sized to the
+        SAFE AREA — the window minus the bezel margins). We copy it into the
+        window at a vertical offset of ``_bezel_margin_top`` so it lands inside
+        the visible area, filling the margin strips with BACKGROUND color, then
+        flip. Because the physical display is typically double-buffered, a
+        single flip() presents the OTHER buffer, so the frame you just pushed
+        would not appear until the next flip (the "shows the previous count"
+        symptom). We therefore copy + flip BUFFER_FLIPS times so every buffer in
+        the chain holds the current frame. The copy is a cheap blit/scale of the
+        ready-made surface, not a second full redraw, so the extra flip costs
+        very little.
         """
         flips = max(1, int(getattr(config, "BUFFER_FLIPS", 2)))
-        win_size = self._window.get_size()
+        ww, wh = self._window.get_size()
+        margin_top = self._bezel_margin_top
+        margin_bottom = self._bezel_margin_bottom
+        safe_h = wh - margin_top - margin_bottom
+        dest = pygame.Rect(0, margin_top, ww, safe_h)
+
         for _ in range(flips):
+            if margin_top or margin_bottom:
+                # Fill the bezel strips every pass (cheap: two thin rects).
+                if margin_top:
+                    self._window.fill(config.BACKGROUND, pygame.Rect(0, 0, ww, margin_top))
+                if margin_bottom:
+                    self._window.fill(
+                        config.BACKGROUND,
+                        pygame.Rect(0, wh - margin_bottom, ww, margin_bottom),
+                    )
             if self._needs_upscale:
-                pygame.transform.scale(self._screen, win_size, self._window)
+                scaled = pygame.transform.scale(self._screen, dest.size)
+                self._window.blit(scaled, dest.topleft)
             else:
-                self._window.blit(self._screen, (0, 0))
+                self._window.blit(self._screen, dest.topleft)
             pygame.display.flip()
 
     def _render(self, count: int, shift=(0, 0)) -> None:

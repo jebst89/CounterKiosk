@@ -84,8 +84,27 @@ BAND_CONTENT_FRACTION = 0.95
 # still sized to fit within COUNTER_HEIGHT_FRACTION / BAND_CONTENT_FRACTION as
 # before; this only moves WHERE that block sits vertically.
 #
-# Set for a 1280x800 screen so the digit top lands at y=230.
+# This is measured against the SAFE AREA (see BEZEL_MARGIN_TOP/BOTTOM below),
+# not the raw screen — so if the monitor's bezel covers part of the screen,
+# y=230 here means 230px below the visible edge, not the physical edge.
+#
+# Set for a 1280x800 screen so the digit top lands at y=230 within the safe area.
 COUNTER_TOP_Y = 230
+
+# --- Display: bezel margin -----------------------------------------------------
+#
+# Many small HDMI monitors have a bezel that physically covers a few pixels
+# around the edge of the panel. These margins shrink the drawable "safe area"
+# by that many pixels at the top and bottom; everything the app draws (the
+# background image, the bands, the digits, COUNTER_TOP_Y, pixel-shift) is
+# computed against that safe area, not the raw screen. The safe area is then
+# centered in the real window, with the margin strips filled in BACKGROUND
+# color. The background image is scaled to cover the SAFE AREA, not the full
+# screen, so nothing you designed gets hidden behind the bezel.
+#
+# Set to 0 to use the full screen height with no margin.
+BEZEL_MARGIN_TOP = 10
+BEZEL_MARGIN_BOTTOM = 10
 
 # --- Display: header & footer content -----------------------------------------
 #
